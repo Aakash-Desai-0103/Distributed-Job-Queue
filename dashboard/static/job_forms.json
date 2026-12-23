@@ -1,0 +1,22 @@
+[
+  {"type": "sleep", "about": "Waits, like a slow task", "fields": [
+    {"name": "duration", "label": "Seconds", "min": 0, "max": 3600, "value": 10, "decimals": true}]},
+  {"type": "factorial", "about": "Multiplies every number from 1 to n", "fields": [
+    {"name": "n", "label": "n", "min": 0, "max": 1500, "value": 20}]},
+  {"type": "fibonacci", "about": "Finds the nth Fibonacci number", "fields": [
+    {"name": "n", "label": "n", "min": 0, "max": 20000, "value": 50}]},
+  {"type": "sum", "about": "Adds every number from 1 to the limit", "fields": [
+    {"name": "limit", "label": "Limit", "min": 0, "max": 10000000, "value": 1000}]},
+  {"type": "prime", "about": "Checks whether n is prime (1 is yes, 0 is no)", "fields": [
+    {"name": "n", "label": "n", "min": 0, "max": 1000000000000, "value": 97}]},
+  {"type": "power", "about": "Raises x to the power y", "fields": [
+    {"name": "x", "label": "x", "min": -1000000, "max": 1000000, "value": 2},
+    {"name": "y", "label": "y", "min": 0, "max": 100000, "value": 64}]},
+  {"type": "gcd", "about": "Finds the largest number that divides both", "fields": [
+    {"name": "a", "label": "a", "min": 0, "max": 9007199254740991, "value": 48},
+    {"name": "b", "label": "b", "min": 0, "max": 9007199254740991, "value": 18}]},
+  {"type": "sort", "about": "Sorts random numbers and returns how many", "fields": [
+    {"name": "size", "label": "How many numbers", "min": 0, "max": 1000000, "value": 10000}]},
+  {"type": "matrix", "about": "Combines two square grids into one total", "fields": [
+    {"name": "size", "label": "Rows and columns", "min": 0, "max": 1000, "value": 100}]}
+]

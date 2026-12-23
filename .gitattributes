@@ -1,0 +1,2 @@
+# Bash rejects Windows line endings
+*.sh text eol=lf

@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#15181b" media="(prefers-color-scheme: dark)">
+  <meta name="description" content="Live view of the job queue: workers, jobs and results.">
+  <title>Job Queue</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect y='2' width='16' height='3' rx='1' fill='%238a96a3'/%3E%3Crect y='6.5' width='10' height='3' rx='1' fill='%232370cd'/%3E%3Crect y='11' width='13' height='3' rx='1' fill='%238a96a3'/%3E%3C/svg%3E">
+  <link rel="preload" href="/figtree.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/app.css">
+  <script src="/app.js" type="module"></script>
+</head>
+<body>
+  <a class="skip" href="#jobs">Skip to Jobs</a>
+
+  <svg hidden>
+    <symbol id="icon-pending" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.25" fill="none" stroke="currentColor" stroke-width="1.5"/></symbol>
+    <symbol id="icon-in_progress" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.5a3.5 3.5 0 0 1 0 7z" fill="currentColor"/></symbol>
+    <symbol id="icon-completed" viewBox="0 0 16 16"><path d="m3.5 8.5 3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="icon-failed" viewBox="0 0 16 16"><path d="m4.25 4.25 7.5 7.5m0-7.5-7.5 7.5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></symbol>
+  </svg>
+
+  <header class="split">
+    <div class="identity">
+      <h1>Job Queue</h1>
+      <p id="connection" class="connection" data-state="waiting">Connecting…</p>
+    </div>
+    <div class="summary">
+      <p id="headline" class="headline">Loading the queue…</p>
+      <button id="pause" type="button" class="quiet">Pause Updates</button>
+    </div>
+  </header>
+
+  <p id="notice" class="notice" role="status" hidden></p>
+  <noscript><p class="notice">This page needs JavaScript to show live data.</p></noscript>
+
+  <main id="main">
+    <section class="workers" aria-labelledby="workers-title">
+      <div class="split heading">
+        <h2 id="workers-title">Workers</h2>
+        <ul id="legend" class="legend" aria-label="Bar colors" hidden>
+          <li data-outcome="in_progress">Running</li>
+          <li data-outcome="completed">Completed</li>
+          <li data-outcome="failed">Failed</li>
+          <li data-outcome="lost">Lost with its worker</li>
+        </ul>
+      </div>
+      <p id="no-workers" class="empty" hidden></p>
+      <div id="timeline" class="timeline" hidden>
+        <div id="lanes"></div>
+        <div class="split axis" aria-hidden="true"><span></span><ol id="ticks"></ol></div>
+      </div>
+      <p id="timeline-note" class="note" hidden></p>
+    </section>
+
+    <div class="split lower">
+      <section class="add" aria-labelledby="add-title">
+        <h2 id="add-title">Add a Job</h2>
+        <form id="add-form" novalidate autocomplete="off">
+          <div class="field">
+            <label for="job-type">Type</label>
+            <select id="job-type" name="job_type" translate="no" aria-describedby="job-about"></select>
+            <p id="job-about" class="hint"></p>
+          </div>
+          <div id="job-fields"></div>
+          <fieldset class="field priority">
+            <legend>Priority: <span id="priority-name">Normal</span></legend>
+            <div>
+              <label><input type="radio" name="priority" value="1" aria-label="1, Background"><span>1</span></label>
+              <label><input type="radio" name="priority" value="2" aria-label="2, Low"><span>2</span></label>
+              <label><input type="radio" name="priority" value="3" aria-label="3, Normal" checked><span>3</span></label>
+              <label><input type="radio" name="priority" value="4" aria-label="4, High"><span>4</span></label>
+              <label><input type="radio" name="priority" value="5" aria-label="5, Critical"><span>5</span></label>
+            </div>
+          </fieldset>
+          <button id="add-button" type="submit" class="main-action">Add Job</button>
+          <p id="add-result" class="result" role="status"></p>
+        </form>
+        <p id="add-unavailable" class="empty" hidden>This dashboard can only watch, because dashboard/client.token is missing.</p>
+      </section>
+
+      <section id="jobs" class="jobs" aria-labelledby="jobs-title" tabindex="-1">
+        <div class="heading">
+          <h2 id="jobs-title">Jobs</h2>
+          <nav id="filters" class="filters" aria-label="Filter jobs by status">
+            <a href="?" data-status="">All <span></span></a>
+            <a href="?status=pending" data-status="pending">Waiting <span></span></a>
+            <a href="?status=in_progress" data-status="in_progress">Running <span></span></a>
+            <a href="?status=completed" data-status="completed">Completed <span></span></a>
+            <a href="?status=failed" data-status="failed">Failed <span></span></a>
+          </nav>
+        </div>
+        <div id="table-scroll" class="table-scroll" role="region" aria-labelledby="jobs-title" tabindex="0" hidden>
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Job</th>
+                <th scope="col">Status</th>
+                <th scope="col">Priority</th>
+                <th scope="col">Input</th>
+                <th scope="col">Result</th>
+                <th scope="col">Worker</th>
+                <th scope="col" data-number>Waited</th>
+                <th scope="col" data-number>Ran</th>
+              </tr>
+            </thead>
+            <tbody id="rows" translate="no"></tbody>
+          </table>
+        </div>
+        <p id="no-jobs" class="empty">Loading jobs…</p>
+        <nav id="pages" class="pages" aria-label="Pages of jobs" hidden>
+          <span id="page-range"></span>
+          <a id="newer">Newer</a>
+          <a id="older">Older</a>
+        </nav>
+      </section>
+    </div>
+  </main>
+
+  <div id="tip" class="tip" translate="no" aria-hidden="true" hidden>
+    <strong></strong><span></span>
+  </div>
+
+  <dialog id="details" aria-labelledby="details-title">
+    <div class="details-head">
+      <h2 id="details-title" translate="no"></h2>
+      <button id="details-close" type="button" class="quiet">Close</button>
+    </div>
+    <p id="details-message" class="empty" role="status" hidden></p>
+    <dl id="details-list"></dl>
+    <section id="details-output" hidden>
+      <div class="details-head">
+        <h3 id="output-title"></h3>
+        <button id="copy" type="button" class="quiet">Copy</button>
+      </div>
+      <pre id="output-text" translate="no" tabindex="0" aria-labelledby="output-title"></pre>
+    </section>
+  </dialog>
+</body>
+</html>

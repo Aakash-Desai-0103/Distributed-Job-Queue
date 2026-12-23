@@ -1,16 +1,14 @@
+import os
 import sys
-import time
 
-sys.path.append("..")
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from client.client import JobSubmitter
 
 
-SERVER_IP = "127.0.0.1"
-
 
 def main():
-    client = JobSubmitter(SERVER_IP, cert_path="cert.pem")
+    client = JobSubmitter()
     client.connect()
 
     print("\n" + "=" * 60)
@@ -81,4 +79,6 @@ def main():
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
     main()

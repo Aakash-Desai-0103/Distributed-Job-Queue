@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # tests/test_scalability.py - Test maximum concurrent connections
 
+import os
 import socket
 import ssl
 import threading
@@ -8,9 +9,14 @@ import time
 import json
 import sys
 
-SERVER_IP = '127.0.0.1'
-SERVER_PORT = 9999
-CERT_PATH = '../client/cert.pem'
+SERVER_IP = os.environ.get("JOBQUEUE_SERVER", "127.0.0.1")
+SERVER_PORT = int(os.environ.get("JOBQUEUE_PORT", "9999"))
+CLIENT_DIR = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    "client"
+)
+CERT_PATH = os.path.join(CLIENT_DIR, "cert.pem")
+TOKEN_PATH = os.path.join(CLIENT_DIR, "client.token")
 MAX_CONNECTIONS = 1024
 
 successful_connections = 0
@@ -25,10 +31,12 @@ def test_connection(worker_id):
     ssl_sock = None
 
     try:
-        context = ssl.create_default_context(ssl.Purpose.SERVER_AUTH)
-        context.load_verify_locations(CERT_PATH)
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         context.check_hostname = False
-        context.verify_mode = ssl.CERT_REQUIRED
+        context.load_verify_locations(CERT_PATH)
+
+        with open(TOKEN_PATH, encoding="utf-8") as f:
+            token = f.read().strip()
 
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         sock.settimeout(5)
@@ -37,8 +45,8 @@ def test_connection(worker_id):
         ssl_sock.connect((SERVER_IP, SERVER_PORT))
 
         message = {
-            "type": "HEARTBEAT",
-            "worker_id": f"scalability_test_{worker_id}"
+            "type": "AUTH",
+            "token": token
         }
 
         ssl_sock.sendall(

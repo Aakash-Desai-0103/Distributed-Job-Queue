@@ -6,7 +6,8 @@ A secure, fault-tolerant distributed job processing system built using **Python*
 
 ## ✨ Key Features
 
-- 🔒 SSL/TLS encrypted communication
+- 🔒 SSL/TLS encrypted communication with a pinned server certificate
+- 🔑 Token authentication with separate client and worker roles
 - 📦 Newline-delimited JSON messaging protocol
 - 💾 SQLite-backed persistent job storage
 - ⭐ Priority-based job scheduling (1–5)
@@ -14,7 +15,8 @@ A secure, fault-tolerant distributed job processing system built using **Python*
 - 👷 Distributed worker pool
 - ❤️ Heartbeat-based worker monitoring
 - 🔄 Automatic job re-scheduling on worker failure
-- 🔁 Server restart recovery
+- 🔁 Server restart recovery, with automatic worker reconnection
+- 📺 Live web dashboard
 - 📊 Performance logging & analytics
 - 📈 Concurrency and scalability testing
 - 🛡️ Robust malformed request handling
@@ -43,7 +45,7 @@ A secure, fault-tolerant distributed job processing system built using **Python*
               │                      │
               │ Pending              │
               │ In Progress          │
-              │ Completed            │
+              │ Completed / Failed   │
               └──────────┬───────────┘
                          │
                   REQUEST_JOB
@@ -68,6 +70,33 @@ A secure, fault-tolerant distributed job processing system built using **Python*
                          ▼
                        Client
 ```
+
+---
+
+## 📺 Dashboard
+
+A web page that shows the queue live. With the server running:
+
+```bash
+python3 dashboard/dashboard.py
+```
+
+Then open <http://localhost:8080>.
+
+- **Workers:** what each one ran in the last 3 minutes. Point at a job to see how long it took, or click it for details. When a worker dies, its job turns amber and moves to another worker.
+- **Jobs:** filter by status, and open a job to see its full input, result or error.
+- **Add a Job:** submits any of the supported job types.
+- **Pause Updates:** freezes the page so you can read it.
+
+The dashboard is a separate program, so stopping it does not affect the queue. It has no login, so it only accepts connections from its own machine. To view it from another one, use an SSH tunnel and open <http://localhost:8080> there:
+
+```bash
+ssh -L 8080:localhost:8080 <dashboard machine>
+```
+
+`JOBQUEUE_DASHBOARD_PORT` changes its port. Without `client.token` in `dashboard/`, it can watch but not add jobs.
+
+If you set the project up before the dashboard existed, run `generate_cert.sh` again to create `monitor.token`, hand out the new files, and restart the server.
 
 ---
 
@@ -108,6 +137,7 @@ Each job stores:
 - Submit Time
 - Assign Time
 - Completion Time
+- Error (for failed jobs)
 - Retry Count
 
 The database enables:
@@ -162,18 +192,26 @@ Healthy Workers Pick Up Jobs
 Successful Completion
 ```
 
-The server also automatically restores unfinished jobs after a restart.
+The server also automatically restores unfinished jobs after a restart, and workers reconnect on their own.
+
+- A job that cannot run (unknown type, invalid or oversized parameters) is marked `failed` with an error message.
+- A job whose worker dies is retried up to 3 times, then marked `failed`.
+- A job can run more than once, for example when a worker finishes it but dies before reporting. Job types should be safe to repeat.
 
 ---
 
 ## 🔒 Security
 
-All communication between clients, workers, and the server is protected using:
+All communication between clients, workers, and the server uses TLS.
 
-- SSL/TLS Encryption
-- Certificate-Based Authentication
-- Secure TCP Socket Communication
-- Server Identity Verification
+- **Server identity:** clients and workers trust only the exact `cert.pem` they were given, not public certificate authorities.
+- **Authentication:** the first message on every connection must be `AUTH` with a token. `client.token` allows submitting jobs and reading results; `worker.token` allows taking and reporting jobs; `monitor.token` allows reading jobs and workers, for the dashboard.
+- **Limits:** message size, connection count, login time, idle time and job parameters are all capped.
+- **Network exposure:** the server listens on `127.0.0.1` unless you set `JOBQUEUE_BIND`.
+
+`key.pem`, `cert.pem` and the `*.token` files are created per deployment and ignored by git. Never commit them. If one leaks, run `generate_cert.sh` again and hand out the new files.
+
+Everyone holding `client.token` or `monitor.token`, and anyone using the dashboard's machine, can read every job's result; there are no per-user permissions.
 
 ---
 
@@ -195,6 +233,15 @@ All communication between clients, workers, and the server is protected using:
 
 ## 📡 JSON Communication Protocol
 
+### Authenticate (first message on every connection)
+
+```json
+{
+  "type": "AUTH",
+  "token": "<contents of client.token or worker.token>"
+}
+```
+
 ### Submit Job
 
 ```json
@@ -213,7 +260,7 @@ All communication between clients, workers, and the server is protected using:
 ```json
 {
   "type": "REQUEST_JOB",
-  "worker_id": "worker_1"
+  "worker_id": "worker_1-9f3a01bc"
 }
 ```
 
@@ -223,8 +270,19 @@ All communication between clients, workers, and the server is protected using:
 {
   "type": "COMPLETE",
   "job_id": "job_15",
-  "worker_id": "worker_1",
+  "worker_id": "worker_1-9f3a01bc",
   "result": 3628800
+}
+```
+
+### Report a Failed Job
+
+```json
+{
+  "type": "FAIL",
+  "job_id": "job_15",
+  "worker_id": "worker_1-9f3a01bc",
+  "error": "n must be an integer"
 }
 ```
 
@@ -237,12 +295,20 @@ All communication between clients, workers, and the server is protected using:
 }
 ```
 
+### Monitor (used by the dashboard, read only)
+
+```json
+{ "type": "STATS" }
+{ "type": "LIST_JOBS", "status": "failed", "limit": 50, "offset": 0 }
+{ "type": "GET_JOB", "job_id": "job_15" }
+```
+
 ### Heartbeat
 
 ```json
 {
   "type": "HEARTBEAT",
-  "worker_id": "worker_1"
+  "worker_id": "worker_1-9f3a01bc"
 }
 ```
 
@@ -265,6 +331,22 @@ Performance data is exported to CSV and visualized using Matplotlib.
 ---
 
 ## 🧪 Testing Suite
+
+### Automated Tests
+
+```bash
+python3 tests/test_security.py
+```
+
+Starts its own temporary servers, so nothing else needs to be running. Covers authentication, roles, limits, crash recovery, reconnection, retries and database migration. The tests below need a running server and workers.
+
+```bash
+python3 tests/test_dashboard.py
+```
+
+Covers the dashboard in the same way: read-only access, live updates, exact results, and refusing requests from other websites.
+
+---
 
 ### Client Integration Test
 
@@ -353,21 +435,20 @@ Demonstrates automatic worker failure detection and job recovery.
 
 ## 🚀 Getting Started
 
-### Generate Certificates
+### Generate Certificates and Tokens
 
 ```bash
-cd server
-chmod +x generate_cert.sh
-./generate_cert.sh
+bash server/generate_cert.sh
 ```
+
+This is required once before the first start. On Windows, run it in Git Bash. If `python3` is not found on Windows, use `python` in the commands below.
 
 ---
 
 ### Start Server
 
 ```bash
-cd server
-python3 server.py
+python3 server/server.py
 ```
 
 ---
@@ -375,11 +456,28 @@ python3 server.py
 ### Start Worker(s)
 
 ```bash
-cd worker
-python3 worker.py
+python3 worker/worker.py worker_1
 ```
 
-Start multiple workers by opening multiple terminals.
+Start multiple workers by opening multiple terminals. Each process adds a random suffix to its name, so names may repeat.
+
+---
+
+### Start Dashboard (optional)
+
+```bash
+python3 dashboard/dashboard.py
+```
+
+---
+
+### Run Across Several Machines
+
+1. On the server, allow outside connections: `JOBQUEUE_BIND=0.0.0.0 python3 server/server.py`
+2. Copy `cert.pem` and `worker.token` into `worker/` on worker machines, and `cert.pem` and `client.token` into `client/` on client machines, over a secure channel such as `scp`.
+3. Point them at the server: `JOBQUEUE_SERVER=<server address> python3 worker/worker.py`
+
+`JOBQUEUE_PORT` changes the queue's port (default 9999) for every program. In PowerShell, set variables first: `$env:JOBQUEUE_BIND = "0.0.0.0"`.
 
 ---
 
@@ -399,6 +497,7 @@ python3 client.py
 - TCP Sockets
 - SSL/TLS
 - JSON
+- HTML, CSS and JavaScript (no framework or build step)
 - Threading
 - OpenSSL
 - Pandas
@@ -408,8 +507,6 @@ python3 client.py
 
 ## 📈 Future Improvements
 
-- 🌐 Web Monitoring Dashboard
-- 🔄 Worker Auto-Reconnection
 - ⚖️ Dynamic Load Balancing
 - 🌍 Distributed Coordinator Replication
 - 🐳 Docker Containerization

@@ -1,20 +1,21 @@
 # tests/performance_test.py
 
+import os
 import sys
-sys.path.append('..')
+
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from client.client import JobSubmitter
 import time
 import random
 
 class PerformanceTester:
-    def __init__(self, server_ip):
-        self.server_ip = server_ip
+    def __init__(self):
         self.client = None
     
     def connect(self):
         """Connect to server"""
-        self.client = JobSubmitter(self.server_ip)
+        self.client = JobSubmitter()
         self.client.connect()
         print("[TEST] Connected to server")
     
@@ -112,9 +113,9 @@ class PerformanceTester:
             self.client.close()
 
 if __name__ == "__main__":
-    SERVER_IP = '127.0.0.1'
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
-    tester = PerformanceTester(SERVER_IP)
+    tester = PerformanceTester()
     tester.connect()
 
     print("\n" + "="*60)

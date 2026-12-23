@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
 
+import os
 import sys
 import threading
 
-sys.path.append("..")
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from client.client import JobSubmitter
 
-
-SERVER_IP = "127.0.0.1"
 
 NUM_CLIENTS = 5
 JOBS_PER_CLIENT = 10
@@ -21,7 +20,7 @@ lock = threading.Lock()
 def submit_jobs(client_number):
     global failed_submissions
 
-    client = JobSubmitter(SERVER_IP)
+    client = JobSubmitter()
 
     try:
         client.connect()
@@ -54,6 +53,8 @@ def submit_jobs(client_number):
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
     print("=" * 60)
     print("CONCURRENT SUBMISSION TEST")
     print("=" * 60)

@@ -1,70 +1,13 @@
 #!/usr/bin/env python3
 # client/demo_rescheduling.py
 
-import socket
-import time
-import ssl
-import os
 import sys
-import json
+import time
+
+from client import JobSubmitter
 
 
-class ReschedulingDemo:
-    def __init__(self, server_host, server_port=9999, cert_path='cert.pem'):
-        self.server_host = server_host
-        self.server_port = server_port
-        self.cert_path = cert_path
-        self.socket = None
-        self.receive_buffer = ""
-
-    def connect(self):
-        """Connect to server WITH SSL VERIFICATION"""
-        if not os.path.exists(self.cert_path):
-            print(f"[ERROR] Certificate not found: {self.cert_path}")
-            sys.exit(1)
-
-        context = ssl.create_default_context(ssl.Purpose.SERVER_AUTH)
-        context.load_verify_locations(self.cert_path)
-        context.check_hostname = False
-        context.verify_mode = ssl.CERT_REQUIRED
-
-        try:
-            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            self.socket = context.wrap_socket(
-                sock,
-                server_hostname=self.server_host
-            )
-            self.socket.connect((self.server_host, self.server_port))
-
-            print(
-                f"[🔒] Connected to {self.server_host}:"
-                f"{self.server_port} (SSL/TLS + JSON)"
-            )
-
-        except Exception as e:
-            print(f"[ERROR] Connection failed: {e}")
-            sys.exit(1)
-
-    def send_message(self, message):
-        """Send JSON message and receive JSON response"""
-        data = json.dumps(message) + "\n"
-        self.socket.sendall(data.encode("utf-8"))
-
-        while "\n" not in self.receive_buffer:
-            chunk = self.socket.recv(4096).decode("utf-8")
-
-            if not chunk:
-                raise ConnectionError("Server closed connection")
-
-            self.receive_buffer += chunk
-
-        line, self.receive_buffer = self.receive_buffer.split("\n", 1)
-
-        try:
-            return json.loads(line)
-        except json.JSONDecodeError as e:
-            raise ValueError(f"Invalid JSON response from server: {e}")
-
+class ReschedulingDemo(JobSubmitter):
     def submit_job(self, job_type, **kwargs):
         """Submit a job"""
         message = {
@@ -99,7 +42,7 @@ class ReschedulingDemo:
                 if status == "completed":
                     return response.get("result")
 
-                if status == "not_found":
+                if status in ("not_found", "failed"):
                     return None
 
             time.sleep(2)
@@ -203,16 +146,11 @@ class ReschedulingDemo:
         print("  ✓ System resilience")
         print("="*70 + "\n")
 
-    def close(self):
-        """Close connection"""
-        if self.socket:
-            self.socket.close()
-
 
 if __name__ == "__main__":
-    SERVER_IP = '127.0.0.1'
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
-    demo = ReschedulingDemo(SERVER_IP, cert_path='cert.pem')
+    demo = ReschedulingDemo()
     demo.connect()
 
     try:

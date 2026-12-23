@@ -5,11 +5,15 @@ import matplotlib.pyplot as plt
 import glob
 import os
 
+TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
+
 def analyze_performance():
     """Analyze performance logs and generate graphs"""
     
     # Find most recent log file
-    log_files = glob.glob('../server/performance_log_*.csv')
+    log_files = glob.glob(
+        os.path.join(TESTS_DIR, '..', 'server', 'performance_log_*.csv')
+    )
     
     if not log_files:
         print("No performance log files found!")
@@ -107,7 +111,7 @@ def create_graphs(df):
     axes[1, 1].grid(True)
     
     plt.tight_layout()
-    plt.savefig('performance_overview.png', dpi=300, bbox_inches='tight')
+    plt.savefig(os.path.join(TESTS_DIR, 'performance_overview.png'), dpi=300, bbox_inches='tight')
     print("[GRAPH] Saved: performance_overview.png")
     plt.close()
     
@@ -130,7 +134,7 @@ def create_graphs(df):
     axes[1].tick_params(axis='x', rotation=45)
     
     plt.tight_layout()
-    plt.savefig('performance_by_jobtype.png', dpi=300, bbox_inches='tight')
+    plt.savefig(os.path.join(TESTS_DIR, 'performance_by_jobtype.png'), dpi=300, bbox_inches='tight')
     print("[GRAPH] Saved: performance_by_jobtype.png")
     plt.close()
     
@@ -146,7 +150,7 @@ def create_graphs(df):
         ax.tick_params(axis='x', rotation=45)
         
         plt.tight_layout()
-        plt.savefig('worker_distribution.png', dpi=300, bbox_inches='tight')
+        plt.savefig(os.path.join(TESTS_DIR, 'worker_distribution.png'), dpi=300, bbox_inches='tight')
         print("[GRAPH] Saved: worker_distribution.png")
         plt.close()
 

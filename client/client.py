@@ -6,16 +6,37 @@ import sys
 import json
 
 
+CLIENT_DIR = os.path.dirname(os.path.abspath(__file__))
+
+
 class JobSubmitter:
-    def __init__(self, server_host, server_port=9999, cert_path='cert.pem'):
-        self.server_host = server_host
-        self.server_port = server_port
-        self.cert_path = cert_path
+    def __init__(
+        self,
+        server_host=None,
+        server_port=None,
+        cert_path=None,
+        token_path=None
+    ):
+        self.server_host = server_host or os.environ.get(
+            "JOBQUEUE_SERVER", "127.0.0.1"
+        )
+        self.server_port = server_port or int(
+            os.environ.get("JOBQUEUE_PORT", "9999")
+        )
+        self.cert_path = cert_path or os.path.join(CLIENT_DIR, "cert.pem")
+        self.token_path = token_path or os.path.join(
+            CLIENT_DIR, "client.token"
+        )
         self.socket = None
         self.receive_buffer = ""
 
     def verify_certificate_exists(self):
-        """Check if certificate file exists"""
+        """Check if the certificate and token files exist"""
+        if not os.path.exists(self.token_path):
+            print(f"[ERROR] Token not found: {self.token_path}")
+            print("[INFO] Please copy client.token from server to client directory")
+            return False
+
         if not os.path.exists(self.cert_path):
             print(f"[ERROR] Certificate not found: {self.cert_path}")
             print("[INFO] Please copy cert.pem from server to client directory")
@@ -29,10 +50,11 @@ class JobSubmitter:
         if not self.verify_certificate_exists():
             sys.exit(1)
 
-        context = ssl.create_default_context(ssl.Purpose.SERVER_AUTH)
-        context.load_verify_locations(self.cert_path)
+        # Trust only our server's own certificate, not the system CAs. That
+        # pins the server, so the address it is reached by does not matter.
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         context.check_hostname = False
-        context.verify_mode = ssl.CERT_REQUIRED
+        context.load_verify_locations(self.cert_path)
 
         try:
             sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -41,6 +63,8 @@ class JobSubmitter:
                 server_hostname=self.server_host
             )
             self.socket.connect((self.server_host, self.server_port))
+
+            self.authenticate()
 
             cert = self.socket.getpeercert()
 
@@ -63,15 +87,24 @@ class JobSubmitter:
             print("\n[❌] SSL VERIFICATION FAILED!")
             print(f"[ERROR] {e}")
             print("\n[INFO] Possible issues:")
-            print("  1. Certificate doesn't match server IP")
+            print("  1. cert.pem is not a copy of the server's current one")
             print("  2. Certificate is expired")
-            print("  3. Wrong certificate file")
             sys.exit(1)
 
         except Exception as e:
             print("\n[❌] CONNECTION FAILED!")
             print(f"[ERROR] {e}")
             sys.exit(1)
+
+    def authenticate(self):
+        """Present the client token; the server accepts nothing before it"""
+        with open(self.token_path, encoding="utf-8") as f:
+            token = f.read().strip()
+
+        response = self.send_message({"type": "AUTH", "token": token})
+
+        if response.get("type") != "OK":
+            raise ConnectionError(response.get("message", "Not authenticated"))
 
     def send_message(self, message):
         """Send JSON message and receive JSON response"""
@@ -152,6 +185,10 @@ class JobSubmitter:
                 print(f"[✓] Result received: {result}\n")
                 return result
 
+            elif status == "failed":
+                print(f"[✗] Job failed: {response.get('error')}\n")
+                return None
+
             elif status == "in_progress":
                 print(
                     f"[...] Job in progress, "
@@ -185,9 +222,9 @@ class JobSubmitter:
 
 
 if __name__ == "__main__":
-    SERVER_IP = '127.0.0.1'
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
-    client = JobSubmitter(SERVER_IP, cert_path='cert.pem')
+    client = JobSubmitter()
     client.connect()
 
     print("\n" + "="*60)

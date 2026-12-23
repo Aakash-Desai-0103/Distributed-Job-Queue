@@ -1,43 +1,65 @@
 #!/usr/bin/env python3
 # tests/test_malformed.py
 
+import json
+import os
 import socket
 import ssl
 import sys
-import json
+
+
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+WORKER_MESSAGES = ("REQUEST_JOB", "COMPLETE", "FAIL", "HEARTBEAT")
 
 
 class MalformedRequestTester:
     def __init__(self, server_host, server_port=9999):
         self.server_host = server_host
         self.server_port = server_port
-        self.socket = None
+        self.sockets = {}
         self.test_results = []
         self.receive_buffer = ""
 
     def connect(self):
-        """Connect to server with SSL"""
-        context = ssl.create_default_context()
-        context.check_hostname = False
-        context.verify_mode = ssl.CERT_NONE
+        """Open one authenticated connection per role"""
+        for role in ("client", "worker"):
+            folder = os.path.join(PROJECT_ROOT, role)
 
-        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        self.socket = context.wrap_socket(
-            sock,
-            server_hostname=self.server_host
-        )
-        self.socket.connect((self.server_host, self.server_port))
+            context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+            context.check_hostname = False
+            context.load_verify_locations(os.path.join(folder, "cert.pem"))
+
+            sock = socket.create_connection(
+                (self.server_host, self.server_port)
+            )
+            self.sockets[role] = context.wrap_socket(sock)
+
+            with open(
+                os.path.join(folder, f"{role}.token"), encoding="utf-8"
+            ) as f:
+                token = f.read().strip()
+
+            response = self.send_json(
+                {"type": "AUTH", "token": token},
+                role=role
+            )
+
+            if response.get("type") != "OK":
+                raise ConnectionError(f"{role} login failed: {response}")
+
         print(f"[+] Connected to {self.server_host}:{self.server_port}")
 
-    def send_raw(self, message, timeout=5):
+    def send_raw(self, message, timeout=5, role="client"):
         """Send raw data and receive one JSON response"""
         try:
-            self.socket.settimeout(timeout)
-            self.socket.sendall((message + "\n").encode("utf-8"))
+            connection = self.sockets[role]
+            connection.settimeout(timeout)
+            connection.sendall((message + "\n").encode("utf-8"))
 
             while "\n" not in self.receive_buffer:
                 try:
-                    chunk = self.socket.recv(4096).decode("utf-8")
+                    chunk = connection.recv(4096).decode("utf-8")
 
                     if not chunk:
                         return {
@@ -67,11 +89,15 @@ class MalformedRequestTester:
                 "message": str(e)
             }
 
-    def send_json(self, message, timeout=5):
-        return self.send_raw(
-            json.dumps(message),
-            timeout
-        )
+    def send_json(self, message, timeout=5, role=None):
+        if role is None:
+            is_worker_message = (
+                isinstance(message, dict)
+                and message.get("type") in WORKER_MESSAGES
+            )
+            role = "worker" if is_worker_message else "client"
+
+        return self.send_raw(json.dumps(message), timeout, role)
 
     def run_raw_test(self, test_name, message, expected_type="ERROR"):
         print(f"\n[TEST] {test_name}")
@@ -288,24 +314,24 @@ class MalformedRequestTester:
         return failed == 0
 
     def close(self):
-        if self.socket:
-            try:
-                self.socket.close()
-            except Exception:
-                pass
+        for connection in self.sockets.values():
+            connection.close()
 
-            print("\n[!] Connection closed")
+        print("\n[!] Connections closed")
 
 
 if __name__ == "__main__":
-    SERVER_IP = '127.0.0.1'
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
     print("\n" + "="*60)
     print("MALFORMED JSON REQUEST TESTING")
     print("Testing server error handling")
     print("="*60)
 
-    tester = MalformedRequestTester(SERVER_IP)
+    tester = MalformedRequestTester(
+        os.environ.get("JOBQUEUE_SERVER", "127.0.0.1"),
+        int(os.environ.get("JOBQUEUE_PORT", "9999"))
+    )
 
     try:
         tester.connect()
